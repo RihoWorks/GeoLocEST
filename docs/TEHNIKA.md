@@ -2,6 +2,8 @@
 
 Kuidas otsing täpselt töötab, mida mõõdeti ja mis ei aidanud. Lühike ülevaade on [README-s](../README.md).
 
+![Kaks etappi: indeks tehakse üks kord, iga päring läbib kiire ja täpse etapi](skeem_etapid.png)
+
 ## 2. Andmed: Maa- ja Ruumiameti ortofoto
 
 **Allikas:** Maa- ja Ruumiameti WMTS-teenus, kiht `foto`
@@ -9,12 +11,12 @@ Kuidas otsing täpselt töötab, mida mõõdeti ja mis ei aidanud. Lühike ülev
 (CC BY 4.0). Kasutame Eesti **L-EST97** ruudustikku (EPSG:3301): see on meetrites ja moonutusvaba,
 piksli suurus on igal pool Eestis sama.
 
-| tase | m/px  | tile (256 px) | kasutus |
-|------|-------|----------------|---------|
-| 9    | 7.8   | 2 km           | katvuskaart |
-| 11   | 1.95  | 500 m          | indeks (0,5 / 1 / 2 km aknad), kontroll |
-| 12   | 0.98  | 250 m          | indeks (250 / 500 m aknad), kontroll |
-| 13   | 0.49  | 125 m          | indeks (125 m väikesed aknad), kontroll |
+| tase | m/px | tile (256 px) | kasutus                                 |
+|------|------|---------------|-----------------------------------------|
+| 9    | 7.8  | 2 km          | katvuskaart                             |
+| 11   | 1.95 | 500 m         | indeks (0,5 / 1 / 2 km aknad), kontroll |
+| 12   | 0.98 | 250 m         | indeks (250 / 500 m aknad), kontroll    |
+| 13   | 0.49 | 125 m         | indeks (125 m väikesed aknad), kontroll |
 
 Ruudustiku nurk on `x = 40500, y = 7017000` (`geosearch/grid.py`).
 
@@ -31,11 +33,13 @@ järgmistel tasemetel laetakse ainult nende „laste“ tile'id. Tulemus: taseme
 Päringu ulatus pole teada, seega lõigatakse ortofoto **mitmes mõõtkavas** ruutakendeks, mis
 kattuvad 50% (samm = pool akent).
 
-| indeks | tase | aknad | aknaid |
-|--------|------|-------|--------|
-| `data/index_pyr`     | 11 | 500 m, 1 km, 2 km | ~986 000 |
-| `data/index_l12_pyr` | 12 | 250 m, 500 m | ~3,74 milj. |
-| `data/index_l13_pyr` | 13 | 125 m (väikesed aknad, oma PCA 256) | ~11,9 milj. |
+![Kattuvad aknad mitmes mõõtkavas](skeem_aknad.png)
+
+| indeks               | tase | aknad                               | aknaid      |
+|----------------------|------|-------------------------------------|-------------|
+| `data/index_pyr`     | 11   | 500 m, 1 km, 2 km                   | ~986 000    |
+| `data/index_l12_pyr` | 12   | 250 m, 500 m                        | ~3,74 milj. |
+| `data/index_l13_pyr` | 13   | 125 m (väikesed aknad, oma PCA 256) | ~11,9 milj. |
 
 Aken jäetakse välja, kui üle 30% sellest on tühi või kui pind on ühtlane (avavesi). Töötlus käib
 32 × 32 tile'i plokkidena GPU-l; iga ploki vektorid kirjutatakse kohe kettale ja ehitus on
@@ -46,11 +50,11 @@ umbes poolteisekordset mõõtkava erinevust ja kontroll proovib veel ×0,7–1,4
 jämedamalt, seega on vaja aknaid iga kahekordse astme kohta. Iga peenem aste on aga neli korda
 suurem:
 
-| akna suurus | aknaid (kogu Eesti) | püramiid PCA 512 |
-|---|---|---|
-| 500 m … 2 km (tase 11) | ~1 milj. | ~1 GB |
-| 250 m, 500 m (tase 12) | ~3,7 milj. | ~3,8 GB |
-| 125 m (tase 13) | ~15 milj. | ~15 GB |
+| akna suurus            | aknaid (kogu Eesti) | püramiid PCA 512 |
+|------------------------|---------------------|------------------|
+| 500 m … 2 km (tase 11) | ~1 milj.            | ~1 GB            |
+| 250 m, 500 m (tase 12) | ~3,7 milj.          | ~3,8 GB          |
+| 125 m (tase 13)        | ~15 milj.           | ~15 GB           |
 
 Väikesed pildid on suures aknas vaid laik: 150 m ala on 2 km aknas DINOv2 sisendis (224 px) ainult
 17 pikslit. Seepärast on tasemel 13 eraldi **125 m väikeste akende indeks** (PCA 256 + whitening,
@@ -58,11 +62,25 @@ Väikesed pildid on suures aknas vaid laik: 150 m ala on 2 km aknas DINOv2 sisen
 aknast); päris 125 m aken kui terve mudelisisend oli sama vektorite arvuga selgelt parem: umbes pool
 võidust tuli klappivast mõõtkavast ja naabrite konteksti puudumisest, pool taseme 13 detailidest.
 
+![Sama 150 m ala tasemetel 11, 12 ja 13 ning 2 km aknas](mootkava.jpg)
+
+*Sama 150 m ala tasemetel 11, 12 ja 13. Paremal 2 km aken nii, nagu DINOv2 seda näeb (224 px): punane ruut
+on kogu päringupilt.*
+
+![Veerand suurest aknast ja päris 125 m aken](tase13.jpg)
+
+*Vasakul taseme 12 250 m aken mudeli sisendina, veerand märgitud. Keskel sama veerand nii, nagu see
+vektoris on: 8 × 8 tükki suurest aknast. Paremal taseme 13 125 m aken terve mudelisisendina, 16 × 16 tükki.*
+
 ### DINOv2 kirjeldaja (ruumiline püramiid)
 
 Iga aken vähendatakse 224 × 224 pikslini ja lastakse läbi **DINOv2 ViT-B/14**
 (`facebook/dinov2-base`): iseõppinud (self-supervised) alusmudel (*foundation model*), mille tunnused kirjeldavad pildi
 struktuuri ja paigutust ning töötavad kohatuvastuses ilma lisatreeninguta.
+
+![Ruumiline püramiid: CLS, üldine keskmine ja neli veerandit, PCA-ga 512 arvuks](skeem_pyramiid.png)
+
+*Alumised numbrid on püramiidi kasutuselevõtu ajast, enne väikeste akende indeksit (8. osa).*
 
 ```
 osad = [CLS, mean(kõik tokenid), mean(vasak-ülemine 8×8), mean(parem-ülemine), mean(vasak-alumine), mean(parem-alumine)]
@@ -107,6 +125,8 @@ sisse). Indeksi **ehitamiseks** on GPU praktiliselt vajalik.
 
 `geosearch/locate.py → Locator.verify`, `geosearch/match.py`
 
+![Kontroll: DISK, LightGlue, RANSAC](skeem_kontroll.png)
+
 1. **Kaardilõik** kandidaadi ümbrusest (2,5 × akna laius). Tase valitakse nii, et aken oleks
    ~700 px lai: 250 m → tase 13, 500 m → 12, 1–2 km → 11.
 2. **Mõõtkava ühtlustamine:** päringupildi lühem külg = akna laius kaardi pikslites.
@@ -127,11 +147,11 @@ võrra jämedamat taset ja päringu mõõtkava ×0,7 ja ×1,4. Näide: kevadine 
 
 **Tulemuse hinnang** (`locate.match_status`, `locate.weak_note`):
 
-| ühtivaid punkte | tulemus |
-|---|---|
-| ≥ 50 | **vaste** |
-| 25–49 | **nõrk vaste**: näidatakse hoiatusega „vaata kontrollpilt ja kaart üle“ (kui punktide kumer kate on alla 15% pildist, lisaks „punktid koondunud väikesesse alasse“) |
-| < 25 | ei leitud |
+| ühtivaid punkte | tulemus                                                                                                                                                             |
+|-----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| ≥ 50            | **vaste**                                                                                                                                                           |
+| 25–49           | **nõrk vaste**: näidatakse hoiatusega „vaata kontrollpilt ja kaart üle“ (kui punktide kumer kate on alla 15% pildist, lisaks „punktid koondunud väikesesse alasse“) |
+| < 25            | ei leitud                                                                                                                                                           |
 
 Päris päringute testis olid kõik valevasted 25–45 punktiga; 50+ punkti juures ei olnud ühtegi
 (lävi on valitud samade andmete põhjal, kõrgeim valevaste oli 45 punkti, seega varu on väike).
@@ -176,10 +196,10 @@ Muidu kontrollitakse kõik 200 kandidaati mitmes variandis, umbes 1–2 minutit.
 **Sünteetiline test** (`evaluate.py`): juhuslik koht üle Eesti, laius 200 m – 2 km, lõigatud
 teiselt tasemelt kui indeks, värvi- ja JPEG-moonutustega; vale = viga üle 100 m.
 
-| indeks | õigeid (40 päringut) | alla 500 m | 500 m+ |
-|--------|---------------------|------------|--------|
-| tase 11 | 80% | 6 / 14 | 26 / 26 |
-| **tase 11 + 12** | **98%** | **13 / 14** | **26 / 26** |
+| indeks           | õigeid (40 päringut) | alla 500 m  | 500 m+      |
+|------------------|----------------------|-------------|-------------|
+| tase 11          | 80%                  | 6 / 14      | 26 / 26     |
+| **tase 11 + 12** | **98%**              | **13 / 14** | **26 / 26** |
 
 Õigetel vastetel oli viga 0–4 m. Sünteetiline test on aga liiga lihtne, sest päring on samalt
 ortofotolt kui indeks (vt 8. osa, whitening'u lõks).
@@ -187,11 +207,11 @@ ortofotolt kui indeks (vt 8. osa, whitening'u lõks).
 **Vanemad ortofotod** (`evaluate_old.py`): 25 kohta 18 linnast, päringud Maa- ja Ruumiameti
 ajaloolise WMS-i kihtidest (`kaart.maaamet.ee/wms/ajalooline`, kevadlennud):
 
-| päringu allikas | õigeid | ühtivate punktide mediaan |
-|-----------------|--------|---------------------------|
-| praegune ortofoto | 23 / 23 | 511 |
-| 2020 asulad (~5 a vanem) | 14 / 15 | 237 |
-| 2015 asulad (~10 a vanem) | 9 / 12 | 193 |
+| päringu allikas           | õigeid  | ühtivate punktide mediaan |
+|---------------------------|---------|---------------------------|
+| praegune ortofoto         | 23 / 23 | 511                       |
+| 2020 asulad (~5 a vanem)  | 14 / 15 | 237                       |
+| 2015 asulad (~10 a vanem) | 9 / 12  | 193                       |
 
 Kõik vead tekkisid vektorotsingus: õige koht ei jõudnud kandidaatide hulka. Kontroll ei eksinud
 kordagi.

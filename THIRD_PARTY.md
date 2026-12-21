@@ -22,7 +22,7 @@ Name the source and the date when you publish results, for example
 "Ortofoto: Maa- ja Ruumiamet 2026".
 
 * `web/naited/*.jpg`: crops of the 2020 orthophoto, Maa- ja Ruumiamet.
-* `docs/*.jpg`: the same crops with the 2026 orthophoto, Maa- ja Ruumiamet.
+* `docs/*.jpg`, `docs/*.png`: figures; all aerial imagery in them is the Maa- ja Ruumiamet orthophoto (2020 and 2026).
 * `pca/*.npz`: statistics computed with DINOv2 from the 2026 orthophoto, Maa- ja Ruumiamet.
 
 The [map service terms](https://geoportaal.maaamet.ee/est/teenused/wms-wfs-wcs-teenused/maa-ja-ruumiameti-kaarditeenuste-kasutustingimused-p24.html)
