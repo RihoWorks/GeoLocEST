@@ -19,6 +19,7 @@ class Matcher:
 
     @torch.inference_mode()
     def features(self, img: np.ndarray):
+        """DISK tunnuspunktid: (punktid, kirjeldajad, LAF-id LightGlue jaoks, pildi (h, w))."""
         x = torch.from_numpy(img).to(self.device).permute(2, 0, 1)[None].float() / 255.0
         f = self.disk(x, MAX_KP, pad_if_not_divisible=True)[0]
         kp = f.keypoints
@@ -32,11 +33,15 @@ class Matcher:
         kpb, db, lb, hwb = fb
         if len(kpa) < 8 or len(kpb) < 8:
             return None
+
+        # LightGlue: punktipaarid
         _, idx = self.lg(da, db, la, lb, hw1=hwa, hw2=hwb)
         if len(idx) < 6:
             return None
         pa = kpa[idx[:, 0]].cpu().numpy()
         pb = kpb[idx[:, 1]].cpu().numpy()
+
+        # RANSAC: üks nihe + pööre + mõõtkava, millega sobib võimalikult palju paare
         A, inl = cv2.estimateAffinePartial2D(pa, pb, method=cv2.RANSAC, ransacReprojThreshold=thresh_px,
                                              maxIters=5000, confidence=0.999)
         if A is None:

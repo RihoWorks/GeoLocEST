@@ -7,8 +7,8 @@
 
 Tile'id tulevad avalikust tasuta teenusest, seepärast on tempo piiratud (--tempo, vaikimisi 25 tile'i/s)
 ja suuremaid alasid laetakse ainult töövälisel ajal (E-R 18-8 ja nädalavahetusel, Eesti aeg), nagu
-teenuse kasutustingimused nõuavad. Juba laetud tile'e uuesti ei küsita. Vali ainult ala, mida vajad. Katkestatud ehitus jätkub sama
-käsuga. --ilma-vaikesteta jätab ära taseme 13: neli korda vähem tile'e, aga alla ~200 m laiusega
+teenuse kasutustingimused nõuavad. Juba laetud tile'e uuesti ei küsita. Vali ainult ala, mida vajad.
+Katkestatud ehitus jätkub sama käsuga. --ilma-vaikesteta jätab ära taseme 13: neli korda vähem tile'e, aga alla ~200 m laiusega
 piltide leidmine on nõrgem.
 
 Uuema ortofoto jaoks tee uus indeks teise kausta (enne käsku GEOSEARCH_DATA=<kaust>).
@@ -42,8 +42,8 @@ def area(a):
     ex0, ey0, ex1, ey1 = grid.EST_BBOX
     box = [float(round(v)) for v in (max(x0, ex0), max(y0, ey0), min(x1, ex1), min(y1, ey1))]
     if box[0] >= box[2] or box[1] >= box[3]:
-        sys.exit("Ala on väljaspool Eestit. --koht võtab laiuskraadi ja pikkuskraadi, --bbox L-EST97 meetrid "
-                 "(XMIN YMIN XMAX YMAX).")
+        sys.exit("Ala on väljaspool Eestit. --koht võtab laiuskraadi ja pikkuskraadi, "
+                 "--bbox L-EST97 meetrid (XMIN YMIN XMAX YMAX).")
     return box
 
 
@@ -73,12 +73,13 @@ def run(*args):
         sys.exit(f"\nSamm katkes (kood {code}). Sama käsk jätkab poolelijäänud kohast.")
 
 
-def main():
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--koht", type=float, nargs=2, metavar=("LAIUS", "PIKKUS"), help="ala keskpunkt, WGS84 kraadid")
-    g.add_argument("--bbox", type=float, nargs=4, metavar=("XMIN", "YMIN", "XMAX", "YMAX"), help="ala L-EST97-s")
+    g.add_argument("--koht", type=float, nargs=2, metavar=("LAIUS", "PIKKUS"),
+                   help="ala keskpunkt, WGS84 kraadid")
+    g.add_argument("--bbox", type=float, nargs=4, metavar=("XMIN", "YMIN", "XMAX", "YMAX"),
+                   help="ala L-EST97-s")
     g.add_argument("--eesti", action="store_true", help="kogu Eesti")
     ap.add_argument("--raadius", type=float, default=15, help="km, koos --koht valikuga (vaikimisi 15)")
     ap.add_argument("--ilma-vaikesteta", action="store_true", help="jäta 125 m aknad (tase 13) ära")
@@ -87,33 +88,56 @@ def main():
     a = ap.parse_args()
     if a.tempo <= 0:
         ap.error("--tempo peab olema positiivne")
+    return a
 
+
+def duration(seconds):
+    h = seconds / 3600
+    return f"{h:.0f} h" if h >= 2 else f"{h * 60:.0f} min"
+
+
+def print_plan(todo, bbox, rate):
+    """Hinnang: tile'ide arv, kettaruum ja aeg. Tagastab tile'ide arvu."""
+    n = {s[0]: tile_estimate(s[0], bbox) for s, _ in todo}
+    total = sum(n.values())
+    gb = sum(k * TILE_KB[z] for z, k in n.items()) / 1e6
+    count = f"{total:,}".replace(",", " ")
+    print(f"Tile'e kõige rohkem ~{count} (~{gb:.1f} GB), tempoga {rate:g}/s kuni {duration(total / rate)}. "
+          "Juba laetud tile'e uuesti ei küsita.")
+    if total >= 2000 and tiles.seconds_to_off_hours(tiles.estonian_now()):
+        print("Praegu on tööaeg: suurem allalaadimine algab kell 18 (teenuse kasutustingimused).")
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    a = parse_args()
     bbox = area(a)
-    todo = [(s, index_state(tiles.DATA_DIR / s[2], bbox)) for s in STEPS if not (a.ilma_vaikesteta and s[0] == 13)]
+
+    # sammud, mis on veel tegemata (valmis indeksid jäetakse vahele)
+    steps = [s for s in STEPS if not (a.ilma_vaikesteta and s[0] == 13)]
+    todo = [(s, index_state(tiles.DATA_DIR / s[2], bbox)) for s in steps]
     todo = [(s, state) for s, state in todo if state != "valmis"]
-    print(f"Ala: {(bbox[2] - bbox[0]) / 1000:.0f} × {(bbox[3] - bbox[1]) / 1000:.0f} km, andmed: {tiles.DATA_DIR}")
+    print(f"Ala: {(bbox[2] - bbox[0]) / 1000:.0f} × {(bbox[3] - bbox[1]) / 1000:.0f} km, "
+          f"andmed: {tiles.DATA_DIR}")
     if not todo:
         print("Kõik indeksid on selle ala jaoks valmis. Käivita: python server.py")
         return
-    n = {s[0]: tile_estimate(s[0], bbox) for s, _ in todo}
-    total = sum(n.values())
-    print(f"Tile'e kõige rohkem ~{total:,}".replace(",", " ") +
-          f" (~{sum(k * TILE_KB[z] for z, k in n.items()) / 1e6:.1f} GB), "
-          f"tempoga {a.tempo:g}/s kuni {f'{h:.0f} h' if (h := total / a.tempo / 3600) >= 2 else f'{h * 60:.0f} min'}. Juba laetud tile'e uuesti ei küsita.")
-    if total >= 2000 and tiles.seconds_to_off_hours(tiles.estonian_now()):
-        print("Praegu on tööaeg: suurem allalaadimine algab kell 18 (teenuse kasutustingimused).")
+
+    print_plan(todo, bbox, a.tempo)
     import torch
     if not torch.cuda.is_available():
         sys.exit("NVIDIA videokaarti (CUDA) ei leitud, ilma selleta indeksit ehitada ei saa.")
     if not a.jah and input("Alustan? [j/E] ").strip().lower() not in ("j", "jah"):
         return
 
+    # iga tase: tile'id alla, siis vektorid
     box = [f"{v:.0f}" for v in bbox]
     for (z, windows, name, pca, parent), state in todo:
-        run("download.py", "--level", z, "--bbox", *box, "--rate", a.tempo,
-            *(["--parent-level", parent] if parent else []))
-        run("build_index.py", "--level", z, "--bbox", *box, "--windows", *windows, "--pca", ROOT / "pca" / pca,
-            "--out", tiles.DATA_DIR / name, *(["--resume"] if state == "pooleli" else []))
+        parent_args = ["--parent-level", parent] if parent else []
+        resume_args = ["--resume"] if state == "pooleli" else []
+        run("download.py", "--level", z, "--bbox", *box, "--rate", a.tempo, *parent_args)
+        run("build_index.py", "--level", z, "--bbox", *box, "--windows", *windows,
+            "--pca", ROOT / "pca" / pca, "--out", tiles.DATA_DIR / name, *resume_args)
     print("\nValmis. Käivita: python server.py")
 
 

@@ -24,18 +24,18 @@ def res(z: int) -> float:
 
 
 def tile_m(z: int) -> float:
-    """Plaadi külje pikkus meetrites."""
+    """Tile'i külje pikkus meetrites."""
     return res(z) * TILE_PX
 
 
 def tile_of(z: int, x: float, y: float) -> tuple[int, int]:
-    """(rida, veerg) plaadist, mis sisaldab punkti."""
+    """(rida, veerg) tile'ist, mis sisaldab punkti."""
     t = tile_m(z)
     return int((TOP_Y - y) // t), int((x - LEFT_X) // t)
 
 
 def tile_origin(z: int, r: int, c: int) -> tuple[float, float]:
-    """Plaadi ülemise vasaku nurga (x, y)."""
+    """Tile'i ülemise vasaku nurga (x, y)."""
     t = tile_m(z)
     return LEFT_X + c * t, TOP_Y - r * t
 

@@ -8,9 +8,7 @@ Pildil pole vaja koordinaate ega metaandmeid. GeoLocEST võrdleb seda kogu Eesti
 leitud kohas kaardi peale. Liuguriga saad ise vaadata, kas teed ja majad jooksevad kokku. Kõik töötab
 sinu arvutis, ühtegi mudelit pole selle jaoks treenitud.
 
-*In English: GeoLocEST finds where in Estonia an aerial photo was taken by searching the national
-orthophoto. It combines DINOv2 retrieval with DISK + LightGlue verification, uses only pretrained models
-and open data, and runs locally on one NVIDIA GPU. The web page is available in English.*
+*In English: [README.en.md](README.en.md)*
 
 [Proovi ise](#proovi-ise) · [Kuidas see töötab](#kuidas-see-töötab) · [Kui hästi see töötab](#kui-hästi-see-töötab) ·
 [Kuidas see valmis](#kuidas-see-valmis) · [Piirid](#piirid) · [Loe edasi](#loe-edasi)

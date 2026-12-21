@@ -9,6 +9,7 @@ MODEL_NAME = "facebook/dinov2-base"
 INPUT_PX = 224
 _MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
 _STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+GRID = INPUT_PX // 14  # 16 × 16 tükki (DINOv2 tüki külg 14 px)
 
 
 def _load_pca(path, device):
@@ -22,20 +23,33 @@ def _project(v, pca):
     return F.normalize(((v - mu) @ E) / ev.clamp_min(1e-12).sqrt(), dim=-1)
 
 
+def _resize(x):
+    return F.interpolate(x, (INPUT_PX, INPUT_PX), mode="bilinear", antialias=True, align_corners=False)
+
+
+def _quarters(p):
+    """B × 16 × 16 × C tükid -> 4 veerandit (vasak-ülemine, parem-ülemine, vasak-alumine, parem-alumine)."""
+    h = GRID // 2
+    return [p[:, :h, :h], p[:, :h, h:], p[:, h:, :h], p[:, h:, h:]]
+
+
 class Embedder:
-    def __init__(self, model_name: str = MODEL_NAME, device: str = DEVICE, pca=None, quad_pca=None, adapter=None):
+    def __init__(self, model_name: str = MODEL_NAME, device: str = DEVICE,
+                 pca=None, quad_pca=None, adapter=None):
         """pca: None -> vektor [CLS, keskmine] (1536);
         PCA fail (mu, E, ev) -> ruumiline püramiid [CLS, 1×1, 2×2] võrdsete osadega, PCA + whitening (512).
         quad_pca: veerandite PCA fail -> features() annab ka veerandite vektorid (poole väiksemad aknad).
         adapter: peenhäälestuse LoRA-adapteri fail (geosearch/lora.py); liidetakse kaaludesse."""
         from transformers import AutoModel
         self.device = device
-        model = AutoModel.from_pretrained(model_name, dtype=torch.float32)
         self.adapter = adapter
+
+        model = AutoModel.from_pretrained(model_name, dtype=torch.float32)
         if adapter is not None:
             from .lora import load_adapter
             load_adapter(model, adapter, merge=True)
         self.model = model.to(MODEL_DTYPE).to(device).eval()
+
         self.pca = _load_pca(pca, device) if pca is not None else None
         self.quad_pca = _load_pca(quad_pca, device) if quad_pca is not None else None
         self.dim = self.model.config.hidden_size * 2 if self.pca is None else self.pca[1].shape[1]
@@ -43,16 +57,15 @@ class Embedder:
 
     @torch.inference_mode()
     def _forward(self, imgs):
-        """imgs: list HxWx3 uint8 massiividest (suurus võib erineda) või tensor Bx3xHxW uint8 -> viimane kiht."""
+        """imgs: list H×W×3 uint8 massiividest (suurus võib erineda) või tensor B×3×H×W uint8 -> viimane kiht."""
         if isinstance(imgs, torch.Tensor):
             x = imgs.to(self.device).float()
             if x.shape[-1] != INPUT_PX or x.shape[-2] != INPUT_PX:
-                x = F.interpolate(x, (INPUT_PX, INPUT_PX), mode="bilinear", antialias=True, align_corners=False)
+                x = _resize(x)
         else:
-            x = torch.cat([
-                F.interpolate(torch.from_numpy(np.ascontiguousarray(im)).to(self.device).permute(2, 0, 1)[None].float(),
-                              (INPUT_PX, INPUT_PX), mode="bilinear", antialias=True, align_corners=False)
-                for im in imgs])
+            def tensor(im):
+                return torch.from_numpy(np.ascontiguousarray(im)).to(self.device).permute(2, 0, 1)[None].float()
+            x = torch.cat([_resize(tensor(im)) for im in imgs])
         x = (x / 255.0 - _MEAN.to(x.device)) / _STD.to(x.device)
         return self.model(pixel_values=x.to(self.model.dtype)).last_hidden_state.float()
 
@@ -76,20 +89,23 @@ class Embedder:
         (docs/TEHNIKA.md 4. osa, „püramiidi veerandid kui sügavam zoom“)."""
         h = self._forward(imgs)
         out = dict(vec=self.pyramid(h).half().cpu().numpy())
-        if self.quad_pca is not None:
-            p = h[:, 1:].reshape(len(h), 16, 16, -1)
-            q = torch.stack([p[:, :8, :8], p[:, :8, 8:], p[:, 8:, :8], p[:, 8:, 8:]], 1).mean((2, 3))
-            out["quads"] = _project(F.normalize(q, dim=-1), self.quad_pca).half().cpu().numpy()
-            out["whole"] = _project(F.normalize(h[:, 1:].mean(1), dim=-1), self.quad_pca).half().cpu().numpy()
+        if self.quad_pca is None:
+            return out
+
+        p = h[:, 1:].reshape(len(h), GRID, GRID, -1)
+        q = torch.stack(_quarters(p), 1).mean((2, 3))
+        whole = h[:, 1:].mean(1)
+        out["quads"] = _project(F.normalize(q, dim=-1), self.quad_pca).half().cpu().numpy()
+        out["whole"] = _project(F.normalize(whole, dim=-1), self.quad_pca).half().cpu().numpy()
         return out
 
     @staticmethod
     def parts(h):
         """Viimase kihi väljund -> 6 normeeritud osa (B, 6, 768): CLS, 1×1 keskmine, 4 veerandi keskmised
         (vasak-ülemine, parem-ülemine, vasak-alumine, parem-alumine)."""
-        p = h[:, 1:].reshape(len(h), 16, 16, -1)  # 224 px / 14 px tükk = 16 × 16
-        quads = [p[:, :8, :8], p[:, :8, 8:], p[:, 8:, :8], p[:, 8:, 8:]]
-        return F.normalize(torch.stack([h[:, 0], p.mean((1, 2))] + [q.mean((1, 2)) for q in quads], 1), dim=-1)
+        p = h[:, 1:].reshape(len(h), GRID, GRID, -1)
+        parts = [h[:, 0], p.mean((1, 2))] + [q.mean((1, 2)) for q in _quarters(p)]
+        return F.normalize(torch.stack(parts, 1), dim=-1)
 
     @staticmethod
     def pyramid_raw(parts):

@@ -36,6 +36,7 @@ KEEP_JOBS = 10     # mitu viimast otsingut mälus hoida
 N_RESULTS = 10     # mitu kandidaati lehele saata
 THUMB_PX = 320
 COVER_CELL = 1000  # indekseeritud ala joonistatakse 1 km ruutude täpsusega
+STATUS = {"vaste": "sure", "nõrk": "weak"}  # locate.match_status -> lehe olek
 
 
 class Cancelled(Exception):
@@ -62,21 +63,33 @@ worker = ThreadPoolExecutor(1)  # GPU on üks: mudelite laadimine ja otsingud k�
 lock = threading.Lock()
 
 
+# ---------------------------------------------------------------- otsitav ala
+
+def cover_mask(metas, cell):
+    """Akende keskpunktid -> ruudustik (1 = ruudus on mõni aken) ja selle vasak-ülemine nurk (x0, y1)."""
+    xy = np.concatenate([m[:, :2] for m in metas])
+    x0 = xy[:, 0].min() // cell * cell - cell      # üks tühi ruut ümber, et piirjoon oleks kinnine
+    y1 = xy[:, 1].max() // cell * cell + 2 * cell
+    w = int((xy[:, 0].max() - x0) // cell) + 2
+    h = int((y1 - xy[:, 1].min()) // cell) + 2
+
+    mask = np.zeros((h, w), np.uint8)
+    mask[((y1 - xy[:, 1]) // cell).astype(int), ((xy[:, 0] - x0) // cell).astype(int)] = 1
+    return mask, x0, y1
+
+
 def coverage(metas, cell=COVER_CELL):
     """Indekseeritud ala akende keskpunktide järgi: km², välispiirid ja augud (nt järved) [[lat, lon], ...]."""
-    xy = [m[:, :2] for m in metas]
-    x0 = min(p[:, 0].min() for p in xy) // cell * cell - cell
-    y1 = max(p[:, 1].max() for p in xy) // cell * cell + 2 * cell
-    w = int((max(p[:, 0].max() for p in xy) - x0) // cell) + 2
-    h = int((y1 - min(p[:, 1].min() for p in xy)) // cell) + 2
-    mask = np.zeros((h, w), np.uint8)
-    for p in xy:
-        mask[((y1 - p[:, 1]) // cell).astype(int), ((p[:, 0] - x0) // cell).astype(int)] = 1
+    mask, x0, y1 = cover_mask(metas, cell)
     out = dict(km2=int(mask.sum()) * (cell / 1000) ** 2, outer=[], holes=[])
-    # iga ruut 4 × 4 pikslina; piirjoon läbib ruutude servapiksleid (asukoht ruudus 0 või 3),
-    # mis viiakse ruudu servale: 0 -> algus, 3 -> lõpp
+
+    # Iga ruut 4 × 4 pikslina. Piirjoon läbib ruutude servapiksleid (asukoht ruudus 0 või 3),
+    # need viiakse ruudu servale: 0 -> ruudu algus, 3 -> ruudu lõpp.
     big = np.pad(np.kron(mask, np.ones((4, 4), np.uint8)), 1)
-    edge = lambda c: (c - 1) // 4 + ((c - 1) % 4 >= 2)  # noqa: E731
+
+    def edge(c):
+        return (c - 1) // 4 + ((c - 1) % 4 >= 2)
+
     lines, tree = cv2.findContours(big, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     for line, (*_, parent) in zip(lines, tree[0]):
         if len(line) < 3:
@@ -90,8 +103,9 @@ def load_engine():
     global LOC
     try:
         LOC = Locator()
-        COVERAGE.update(coverage([LOC.M] + ([LOC.SM] if LOC.SM is not None else [])))
-        ENGINE.update(state="ready", windows=len(LOC.M) + (len(LOC.SM) if LOC.SM is not None else 0))
+        metas = [LOC.M] + ([LOC.SM] if LOC.SM is not None else [])
+        COVERAGE.update(coverage(metas))
+        ENGINE.update(state="ready", windows=sum(len(m) for m in metas))
         print(f"Valmis: {ENGINE['windows']} akent", flush=True)
     except Exception as e:  # noqa: BLE001  (leht näitab põhjust, server jääb püsti)
         missing = not (tiles.DATA_DIR / "index_pyr" / "vecs.npy").exists()
@@ -120,7 +134,7 @@ def window_result(m):
     h = s / 2
     z = pick_level(s)
     mos, (x0, y0), r = tiles.mosaic(z, (x - h, y - h, x + h, y + h))
-    c, t, n = int((x - h - x0) / r), int((y0 - y - h) / r), int(s / r)
+    c, t, n = int((x - h - x0) / r), int((y0 - y - h) / r), int(s / r)  # veerg, rida, külg pikslites
     quad = [latlon(x + dx * h, y + dy * h) for dx, dy in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
     return x, y, quad, mos[t:t + n, c:c + n]
 
@@ -129,23 +143,37 @@ def describe(job, v, m, rank, sim, i):
     """Üks kandidaat lehe jaoks; ortofoto pisipilt läheb job.images alla."""
     status = match_status(v)
     out = dict(status=status, inliers=v["inliers"] if v else 0, rank=rank + 1, sim=round(float(sim), 3),
-               window=round(float(m[2])), kind="small" if LOC.last_kinds[rank] != "aken" else "large")
+               window=round(float(m[2])), kind="large" if LOC.last_kinds[rank] == "aken" else "small")
+
     if status:
         x, y = v["x"], v["y"]
         out["quad"] = [latlon(*p) for p in footprint(v)]
+
         # ortofoto täpselt päringupildi raamis ja asendis
         h, w = v["q"].shape[:2]
         thumb = cv2.warpAffine(v["mos"], v["A"], (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+
+        mpp = v["m_per_px_query"]
         qh, qw = job.q.shape[:2]
-        out.update(width_m=round(qw * v["m_per_px_query"]), height_m=round(qh * v["m_per_px_query"]),
-                   m_per_px=round(v["m_per_px_query"], 3), rotation=round(v["rot"], 1), same_place=v["same_place"],
+        out.update(width_m=round(qw * mpp), height_m=round(qh * mpp), m_per_px=round(mpp, 3),
+                   rotation=round(v["rot"], 1), same_place=v["same_place"],
                    coverage=round(v["coverage"], 3), low_coverage=v["coverage"] < LOW_COVERAGE,
                    stable=v.get("stable"), unstable=unstable(v))
     else:
         x, y, out["quad"], thumb = window_result(m)
+
     job.images[f"cand{i}.jpg"] = jpeg(thumb, 85, THUMB_PX)
-    out.update(lat=latlon(x, y)[0], lon=latlon(x, y)[1], x=round(float(x)), y=round(float(y)))
+    lat, lon = latlon(x, y)
+    out.update(lat=lat, lon=lon, x=round(float(x)), y=round(float(y)))
     return out
+
+
+def shown_candidates(results, cands):
+    """Lehele: kontrollitud kandidaadid punktide järgi; kui ükski ei andnud punkte, vektorotsingu järjekorras.
+    -> [(tulemus või None, akna meta, koht vektorotsingus, sarnasus)]"""
+    if results:
+        return [(v, cands[v["rank"]][0], v["rank"], v["sim"]) for v in results[:N_RESULTS]]
+    return [(None, m, k, s) for k, (m, s) in enumerate(cands[:N_RESULTS])]
 
 
 def run(job):
@@ -166,23 +194,18 @@ def run(job):
         results = LOC.locate(job.q, rotations=not job.north_up, n_verify=job.n_verify, progress=progress)
         dt = time.time() - t0
         cands = LOC.last_candidates
-        # kontrollitud kandidaadid punktide järgi; kui neid on vähe, täiendame vektorotsingu järjekorras
-        items = [(v, cands[v["rank"]][0], v["rank"], v["sim"]) for v in results[:N_RESULTS]]
-        used = {it[2] for it in items}
-        for k, c in enumerate(cands):
-            if len(items) >= N_RESULTS:
-                break
-            if k not in used and not results:
-                items.append((None, c[0], k, c[1]))
+
+        items = shown_candidates(results, cands)
         out = [describe(job, v, m, k, s, i) for i, (v, m, k, s) in enumerate(items)]
         status = out[0]["status"] if out else None
         if status:
             job.images["match.jpg"] = jpeg(match_image(results[0]))
-        job.result = dict(status={"vaste": "sure", "nõrk": "weak"}.get(status, "none"), seconds=round(dt, 1),
+        for c in out:
+            c["status"] = STATUS.get(c["status"])
+
+        job.result = dict(status=STATUS.get(status, "none"), seconds=round(dt, 1),
                           checked=job.done + 1, total=len(cands), candidates=out,
                           min_points=MIN_INLIERS, strong_points=STRONG_INLIERS, shifts=len(STABLE_SHIFTS))
-        for c in out:
-            c["status"] = {"vaste": "sure", "nõrk": "weak"}.get(c["status"])
         job.state = "done"
     except Cancelled:
         job.state = "cancelled"
