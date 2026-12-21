@@ -311,6 +311,9 @@ ehita.py                  tile'id + indeksid ühe käsuga, piiratud tempoga (25 
 pca/                      valmis PCA failid (püramiid 512; tase 13 256)
 evaluate.py                sünteetiline test
 evaluate_old.py            test vanemate (2015/2020) ortofotodega
-tests/test_core.py         kiired testid ilma GPU ja andmeteta
+tests/test_core.py         kiired testid ilma GPU ja andmeteta: koordinaadid, kandidaadid, allalaadimise ootamine
+tests/test_server.py       veebiserveri API, otsingujärjekord, otsitava ala piir (vajab teeki httpx)
+tests/test_ehita.py        ehita.py ala, tile'ide hinnang, võõra indeksi kaitse
+tests/test_web.py          web/app.js: kas punkt on otsitava ala sees (vajab Node.js-i)
 data/                      tile'id ja indeksid (suur, mitte versioonihaldusse)
 ```

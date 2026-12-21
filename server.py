@@ -73,13 +73,15 @@ def coverage(metas, cell=COVER_CELL):
     for p in xy:
         mask[((y1 - p[:, 1]) // cell).astype(int), ((p[:, 0] - x0) // cell).astype(int)] = 1
     out = dict(km2=int(mask.sum()) * (cell / 1000) ** 2, outer=[], holes=[])
-    # iga ruut 4 × 4 pikslina, et piirjoon kulgeks ruutude serva (mitte keskpunkte) pidi
+    # iga ruut 4 × 4 pikslina; piirjoon läbib ruutude servapiksleid (asukoht ruudus 0 või 3),
+    # mis viiakse ruudu servale: 0 -> algus, 3 -> lõpp
     big = np.pad(np.kron(mask, np.ones((4, 4), np.uint8)), 1)
+    edge = lambda c: (c - 1) // 4 + ((c - 1) % 4 >= 2)  # noqa: E731
     lines, tree = cv2.findContours(big, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     for line, (*_, parent) in zip(lines, tree[0]):
         if len(line) < 3:
             continue
-        ring = [latlon(x0 + (px - 1) / 4 * cell, y1 - (py - 1) / 4 * cell) for px, py in line[:, 0]]
+        ring = [latlon(x0 + edge(px) * cell, y1 - edge(py) * cell) for px, py in line[:, 0]]
         out["holes" if parent >= 0 else "outer"].append(ring)
     return out
 
