@@ -29,18 +29,20 @@ python server.py                                    # http://127.0.0.1:7861
 
 `ehita.py` laeb ortofoto ja ehitab sellest otsinguindeksi. Alusta väikesest alast:
 
-| ala | allalaadimine | kettale |
-|---|---|---|
-| 15 km ümber valitud koha | kuni 50 min | ~1 GB pilte |
-| kogu Eesti (`--eesti`) | ~47 h | ~55 GB pilte + 11 GB indeks |
+| ala                      | allalaadimine                             | kettale                     |
+|--------------------------|-------------------------------------------|-----------------------------|
+| 15 km ümber valitud koha | ~50 min töövälisel ajal                   | ~1 GB pilte                 |
+| kogu Eesti (`--eesti`)   | ~47 h töövälisel ajal, kalendris ~3 päeva | ~55 GB pilte + 11 GB indeks |
 
 Kogu Eesti indeksi arvutamine võtab RTX 3090 peal lisaks umbes 5 tundi ja otsing vajab ~11 GB
 videomälu. Katkestatud ehitus jätkub sama käsuga.
 
-> **Miks nii aeglaselt?** Ortofoto tuleb Maa- ja Ruumiameti tasuta avalikust teenusest, mille
-> [tingimused](https://geoportaal.maaamet.ee/est/teenused/wms-wfs-wcs-teenused/maa-ja-ruumiameti-kaarditeenuste-kasutustingimused-p24.html)
-> lubavad massilist allalaadimist töövälisel ajal. Skript küsib kuni 25 pilditükki sekundis ja laeb
-> suuremaid alasid ainult õhtul, öösel ja nädalavahetusel.
+> **Miks nii aeglaselt?** Laadimine on meelega piiratud. Ortofoto tuleb Maa- ja Ruumiameti tasuta avalikust
+> teenusest, mille [tingimused](https://geoportaal.maaamet.ee/est/teenused/wms-wfs-wcs-teenused/maa-ja-ruumiameti-kaarditeenuste-kasutustingimused-p24.html)
+> lubavad massilist allalaadimist ainult töövälisel ajal ja keelavad teisi kasutajaid segada. Seepärast laeb
+> skript üle 2000 tile'i suurusi alasid ainult tööpäeviti kell 18–8 ja nädalavahetusel; tööajal käivitades jääb
+> see ootama. Lisaks küsib see kuni 25 tile'i sekundis. See piir pole tingimustes kirjas, vaid on meie valitud
+> viisakas tempo, mida saab muuta võtmega `--tempo`.
 
 Käsurealt saab otsida ka ilma veebileheta:
 
@@ -83,11 +85,11 @@ mõõtkavaga. Vales kohas klapib juhuslikult paar punkti, õiges sageli sadu.
 
 Punktide arv otsustab ka vastuse:
 
-| ühtivaid punkte | vastus |
-|---|---|
-| 50 või rohkem | kindel vaste |
-| 25–49 | nõrk vaste koos hoiatusega |
-| alla 25 | kohta ei leitud, näed 10 lähimat kandidaati |
+| ühtivaid punkte | vastus                                      |
+|-----------------|---------------------------------------------|
+| 50 või rohkem   | kindel vaste                                |
+| 25–49           | nõrk vaste koos hoiatusega                  |
+| alla 25         | kohta ei leitud, näed 10 lähimat kandidaati |
 
 Leitud koht tuleb sageli mõne sekundiga. Kui sobivat kohta pole, võrreldakse läbi kõik 200 ja see võtab umbes
 minuti.
