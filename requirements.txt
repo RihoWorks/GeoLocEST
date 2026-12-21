@@ -1,0 +1,13 @@
+# Testitud versioonid (Windows 11, Python 3.12, RTX 3090). PyTorch CUDA-ga:
+#   pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0
+transformers==5.15.0
+kornia==0.8.3
+opencv-python-headless==5.0.0.93
+pyproj==3.8.0
+numpy==2.4.6
+pillow==12.3.0
+requests==2.34.2
+fastapi==0.162.4
+uvicorn==0.54.0
+python-multipart==0.0.33

@@ -1,0 +1,13 @@
+# suured / taastoodetavad andmed
+data/
+venv/
+.venv/
+
+# otsingu ja mõõtmiste väljundid
+results/
+queries/
+eval/
+*.log
+__pycache__/
+.idea/
+.vscode/

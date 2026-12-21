@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoLocEST</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23214a36'/%3E%3Cpath d='M9 7l16 4-4 14L6 21z' fill='none' stroke='%23ff4fa3' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="panel">
+  <header>
+    <h1>GeoLocEST</h1>
+    <button id="lang" type="button" class="quiet"></button>
+  </header>
+
+  <p id="engine" role="status" hidden></p>
+  <p id="error" role="alert" hidden></p>
+
+  <!-- 1. pildi valimine -->
+  <section id="s-empty">
+    <p class="lead" data-t="lead"></p>
+    <button id="drop" type="button">
+      <strong data-t="drop"></strong>
+      <span data-t="drop2"></span>
+    </button>
+    <input id="file" type="file" accept="image/*" hidden>
+    <div id="cover" hidden>
+      <p id="coverText" class="note"></p>
+      <label><input id="coverShow" type="checkbox"><span data-t="coverShow"></span></label>
+    </div>
+    <div id="examplesBox">
+      <h2 data-t="examples"></h2>
+      <div id="examples">
+        <button type="button" data-ll="58.3745,26.7720"><img src="naited/4.jpg" alt=""></button>
+        <button type="button" data-ll="58.3845,24.5055"><img src="naited/1.jpg" alt=""></button>
+        <button type="button" data-ll="58.3644,25.6056"><img src="naited/2.jpg" alt=""></button>
+        <button type="button" data-ll="58.2513,22.4760"><img src="naited/3.jpg" alt=""></button>
+      </div>
+      <p class="note" data-t="examplesNote"></p>
+    </div>
+    <h2 data-t="worksTitle"></h2>
+    <ul class="note">
+      <li data-t="works1"></li><li data-t="works2"></li><li data-t="works3"></li>
+    </ul>
+  </section>
+
+  <!-- 2. kärpimine -->
+  <section id="s-edit" hidden>
+    <p class="note" data-t="cropHint"></p>
+    <canvas id="crop"></canvas>
+    <div class="row">
+      <button id="rotL" type="button" data-title="rotL">↺ 90°</button>
+      <button id="rotR" type="button" data-title="rotR">↻ 90°</button>
+      <label class="fine"><span data-t="fine"></span>
+        <input id="fine" type="range" min="-45" max="45" step="1" value="0"><output id="fineOut">0°</output></label>
+    </div>
+    <fieldset>
+      <legend data-t="north"></legend>
+      <label><input type="radio" name="north" value="1" checked><span data-t="northYes"></span></label>
+      <label><input type="radio" name="north" value="0"><span data-t="northNo"></span></label>
+    </fieldset>
+    <details>
+      <summary data-t="advanced"></summary>
+      <label class="stack"><span><span data-t="nver"></span>: <output id="nverOut">150</output></span>
+        <input id="nver" type="range" min="50" max="400" step="10" value="150"></label>
+      <p class="note" data-t="nverNote"></p>
+    </details>
+    <button id="go" type="button" class="primary" data-t="go"></button>
+    <button id="other" type="button" class="quiet" data-t="other"></button>
+  </section>
+
+  <!-- 3. otsing käib -->
+  <section id="s-run" hidden>
+    <img class="query" alt="">
+    <h2 id="runTitle" role="status"></h2>
+    <progress id="bar" max="1"></progress>
+    <p id="runText" class="note"></p>
+    <button id="cancel" type="button" data-t="cancel"></button>
+  </section>
+
+  <!-- 4. tulemus -->
+  <section id="s-result" hidden>
+    <p id="verdict"></p>
+    <h2 id="place"></h2>
+    <p id="why" class="note"></p>
+    <div id="pair">
+      <figure><img class="query" alt=""><figcaption data-t="yours"></figcaption></figure>
+      <figure><img id="orthoThumb" alt=""><figcaption data-t="ortho"></figcaption></figure>
+    </div>
+    <dl id="facts"></dl>
+    <p id="links"></p>
+    <details id="othersBox">
+      <summary id="othersTitle"></summary>
+      <ol id="others"></ol>
+    </details>
+    <details id="techBox">
+      <summary data-t="details"></summary>
+      <dl id="tech"></dl>
+      <a id="matchLink" target="_blank" rel="noopener"><img id="matchImg" alt="" loading="lazy"></a>
+      <p id="matchNote" class="note" data-t="matchNote"></p>
+    </details>
+    <div class="row">
+      <button id="again" type="button" data-t="again"></button>
+      <button id="new" type="button" data-t="newPhoto"></button>
+    </div>
+  </section>
+
+  <footer data-t="credits"></footer>
+</aside>
+
+<main>
+  <div id="map"></div>
+  <div id="blend" hidden>
+    <label><span data-t="blendMap"></span>
+      <input id="opacity" type="range" min="0" max="100" value="60" data-label="blend">
+      <span data-t="blendPhoto"></span></label>
+  </div>
+</main>
+<div id="dropHint" hidden><span data-t="dropHere"></span></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="i18n.js"></script>
+<script src="crop.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
